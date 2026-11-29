@@ -9,13 +9,10 @@ declare(strict_types=1);
 const BEC_TIPOS = [
     'academica'      => 'Académica',
     'socioeconomica' => 'Socioeconómica',
-    'deportiva'      => 'Apoyo Extracurricular',
-    'cultural'       => 'Cultural',
-    'transporte'     => 'Transporte',
+    'deportiva'      => 'Deportiva',
     'alimenticia'    => 'Alimenticia',
     'federal'        => 'Programa Federal',
 ];
-
 const BEC_ESTADOS_SOLICITUD = [
     'borrador'    => 'Borrador',
     'enviada'     => 'Enviada',
@@ -31,19 +28,56 @@ const BEC_ESTADOS = [
     'cerrada'  => 'Cerrada',
 ];
 
+const BEC_CATALOGO_DOCUMENTOS = [
+    'identificacion'       => 'Identificación oficial o credencial vigente UTBB',
+    'kardex'               => 'Kardex o constancia de calificaciones del cuatrimestre anterior',
+    'comprobante_ingreso'  => 'Comprobante de ingresos familiares reciente',
+    'estudio_socio'        => 'Formato de estudio socioeconómico',
+    'constancia_actividad' => 'Constancia de participación deportiva o cultural vigente',
+    'carta_motivos'        => 'Carta de exposición de motivos firmada',
+    'curp'                 => 'CURP actualizada',
+];
+
 function bec_clase_estado(string $estado): string
 {
     return 'beca-estado beca-estado--' . $estado;
+}
+
+/** Devuelve un arreglo asociativo [clave => etiqueta_oficial] de los documentos requeridos. */
+function bec_parsear_documentos(?string $raw, int $requiereFlag = 1): array
+{
+    if ($requiereFlag === 0) {
+        return [];
+    }
+
+    $claves = [];
+    if ($raw !== null && trim($raw) !== '') {
+        $decodificado = json_decode($raw, true);
+        if (is_array($decodificado)) {
+            $claves = $decodificado;
+        }
+    } elseif ($requiereFlag === 1) {
+        $claves = ['identificacion', 'kardex'];
+    }
+
+    $resultado = [];
+    foreach ($claves as $clave) {
+        if (is_string($clave) && array_key_exists($clave, BEC_CATALOGO_DOCUMENTOS)) {
+            $resultado[$clave] = BEC_CATALOGO_DOCUMENTOS[$clave];
+        }
+    }
+
+    return $resultado;
 }
 
 /* =========================================================================
    FUNCIONES PÚBLICAS Y DE POSTULACIÓN
    ========================================================================= */
 
-/** Lista los programas de becas activos con búsqueda y filtros. */
+/** Lista los programas visibles en el catálogo público (activas y próximas). */
 function bec_listar_programas(string $busqueda = '', string $tipo = '', string $modalidad = ''): array
 {
-    $condiciones = ['p.activa = 1'];
+    $condiciones = ["p.estado IN ('activa', 'proxima')"];
     $valores     = [];
 
     if ($busqueda !== '') {
@@ -73,11 +107,11 @@ function bec_listar_programas(string $busqueda = '', string $tipo = '', string $
 
     $donde = 'WHERE ' . implode(' AND ', $condiciones);
 
-    $sql = "SELECT p.*, c.nombre AS carrera
+    $sql = "SELECT p.*, COALESCE(c.nombre, 'Todas las carreras') AS carrera
               FROM bec_programas p
          LEFT JOIN carreras c ON c.id = p.carrera_id
               $donde
-          ORDER BY p.id ASC";
+          ORDER BY FIELD(p.estado, 'activa', 'proxima'), p.id ASC";
 
     $con = bd()->prepare($sql);
     $con->execute($valores);
@@ -85,14 +119,14 @@ function bec_listar_programas(string $busqueda = '', string $tipo = '', string $
     return $con->fetchAll();
 }
 
-/** Obtiene un programa por ID junto con su lista de requisitos desde bec_requisitos. */
+/** Obtiene un programa por ID junto con sus requisitos y documentos requeridos. */
 function bec_obtener_programa(int $id): ?array
 {
     $con = bd()->prepare(
-        'SELECT p.*, c.nombre AS carrera
+        "SELECT p.*, COALESCE(c.nombre, 'Todas las carreras') AS carrera
            FROM bec_programas p
       LEFT JOIN carreras c ON c.id = p.carrera_id
-          WHERE p.id = ?'
+          WHERE p.id = ?"
     );
     $con->execute([$id]);
     $programa = $con->fetch();
@@ -102,30 +136,45 @@ function bec_obtener_programa(int $id): ?array
     }
 
     $conReq = bd()->prepare(
-        'SELECT *
+        'SELECT id, descripcion, obligatorio, orden
            FROM bec_requisitos
           WHERE programa_id = ?
        ORDER BY orden ASC, id ASC'
     );
     $conReq->execute([$id]);
-    $programa['requisitos'] = $conReq->fetchAll();
+    $programa['requisitos']       = $conReq->fetchAll();
+    $programa['lista_documentos'] = bec_parsear_documentos(
+        $programa['documentos_requeridos'] ?? null,
+        (int) ($programa['requiere_documentos'] ?? 1)
+    );
 
     return $programa;
 }
 
-/** Programas con convocatoria abierta hoy: activos y dentro de sus fechas. */
+/** Programas con convocatoria abierta hoy para postulación. */
 function bec_programas_abiertos(): array
 {
-    return bd()->query(
-        'SELECT id, nombre, tipo, promedio_minimo, fecha_cierre
+    $filas = bd()->query(
+        "SELECT id, nombre, tipo, promedio_minimo, fecha_cierre,
+                requiere_documentos, documentos_requeridos
            FROM bec_programas
-          WHERE activa = 1
+          WHERE estado = 'activa'
             AND CURDATE() BETWEEN fecha_inicio AND fecha_cierre
-       ORDER BY id ASC'
+       ORDER BY id ASC"
     )->fetchAll();
+
+    foreach ($filas as &$f) {
+        $f['lista_documentos'] = bec_parsear_documentos(
+            $f['documentos_requeridos'] ?? null,
+            (int) ($f['requiere_documentos'] ?? 1)
+        );
+    }
+    unset($f);
+
+    return $filas;
 }
 
-/** Solicitud que un usuario ya tiene para un programa (folio y estado), o null. */
+/** Solicitud previa de un usuario para un programa, o null. */
 function bec_solicitud_de_usuario(int $usuarioId, int $programaId): ?array
 {
     $con = bd()->prepare(
@@ -139,9 +188,7 @@ function bec_solicitud_de_usuario(int $usuarioId, int $programaId): ?array
     return $con->fetch() ?: null;
 }
 
-/**
- * Registra una solicitud enviada junto con sus documentos en una sola transacción.
- */
+/** Registra una solicitud enviada junto con sus documentos en una transacción. */
 function bec_crear_solicitud(array $d, array $docs): string
 {
     $pdo = bd();
@@ -199,9 +246,7 @@ function bec_crear_solicitud(array $d, array $docs): string
     }
 }
 
-/**
- * Busca una solicitud por folio Y correo del solicitante (seguimiento público).
- */
+/** Consulta pública por folio y correo del solicitante. */
 function bec_consultar_seguimiento(string $folio, string $correo): ?array
 {
     $con = bd()->prepare(
@@ -233,45 +278,35 @@ function bec_consultar_seguimiento(string $folio, string $correo): ?array
     return $sol;
 }
 
+/** Lista todas las solicitudes de un alumno autenticado por su cuenta o correo. */
+function bec_solicitudes_por_alumno(int $usuarioId, string $correo): array
+{
+    $con = bd()->prepare(
+        'SELECT s.id, s.folio, s.estado, s.enviado_en, s.actualizado_en,
+                p.nombre AS programa, p.monto_apoyo,
+                (SELECT d.observaciones FROM bec_dictamenes d
+                  WHERE d.solicitud_id = s.id ORDER BY d.id DESC LIMIT 1) AS observaciones
+           FROM bec_solicitudes s
+           JOIN bec_programas p ON p.id = s.programa_id
+           JOIN usuarios u      ON u.id = s.usuario_id
+          WHERE s.usuario_id = ? OR u.correo = ?
+       ORDER BY s.id DESC'
+    );
+    $con->execute([$usuarioId, $correo]);
+
+    return $con->fetchAll();
+}
+
 /* =========================================================================
-   FUNCIONES DE ADMINISTRACIÓN DE CONVOCATORIAS (ALTA, BAJA Y EDICIÓN)
+   FUNCIONES DE ADMINISTRACIÓN DE CONVOCATORIAS
    ========================================================================= */
 
-/** Normaliza las categorías al ENUM de bec_programas. */
 function bec_mapear_tipo_bd(string $tipoForm): string
 {
-    if (array_key_exists($tipoForm, BEC_TIPOS)) {
-        return $tipoForm;
-    }
-
-    $mapa = [
-        'Mérito Académico'     => 'academica',
-        'Socioeconómica'       => 'socioeconomica',
-        'Movilidad'            => 'federal',
-        'Investigación'        => 'academica',
-        'Deportiva / Cultural' => 'deportiva',
-    ];
-
-    return $mapa[$tipoForm] ?? 'academica';
+    return array_key_exists($tipoForm, BEC_TIPOS) ? $tipoForm : 'academica';
 }
 
-/** Convierte el ENUM de bec_programas a la etiqueta del formulario admin. */
-function bec_mapear_tipo_form(string $tipoBd): string
-{
-    $mapa = [
-        'academica'      => 'Mérito Académico',
-        'socioeconomica' => 'Socioeconómica',
-        'deportiva'      => 'Deportiva / Cultural',
-        'cultural'       => 'Deportiva / Cultural',
-        'transporte'     => 'Socioeconómica',
-        'alimenticia'    => 'Socioeconómica',
-        'federal'        => 'Movilidad',
-    ];
-
-    return $mapa[$tipoBd] ?? 'Mérito Académico';
-}
-
-/** Lista los programas de becas para el panel administrativo. */
+/** Lista las convocatorias en el panel administrativo. */
 function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId = null, int $pagina = 1): array
 {
     $condiciones = ['1 = 1'];
@@ -289,16 +324,9 @@ function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId 
         $valores[]     = $carreraId;
     }
 
-    if ($estado !== '') {
-        if ($estado === 'borrador') {
-            $condiciones[] = 'p.activa = 0';
-        } elseif ($estado === 'proxima') {
-            $condiciones[] = '(p.activa = 1 AND CURDATE() < p.fecha_inicio)';
-        } elseif ($estado === 'activa') {
-            $condiciones[] = '(p.activa = 1 AND CURDATE() BETWEEN p.fecha_inicio AND p.fecha_cierre)';
-        } elseif ($estado === 'cerrada') {
-            $condiciones[] = '(p.activa = 1 AND CURDATE() > p.fecha_cierre)';
-        }
+    if ($estado !== '' && array_key_exists($estado, BEC_ESTADOS)) {
+        $condiciones[] = 'p.estado = ?';
+        $valores[]     = $estado;
     }
 
     $donde = 'WHERE ' . implode(' AND ', $condiciones);
@@ -317,21 +345,17 @@ function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId 
 
     $sql = "SELECT p.id,
                    p.nombre AS titulo,
-                   COALESCE(c.nombre, 'General') AS carrera,
+                   COALESCE(c.nombre, 'Todas las carreras') AS carrera,
                    p.monto_apoyo AS monto,
                    p.fecha_inicio AS apertura,
                    p.fecha_cierre AS cierre,
                    p.actualizado_en,
-                   CASE
-                     WHEN p.activa = 0 THEN 'borrador'
-                     WHEN CURDATE() < p.fecha_inicio THEN 'proxima'
-                     WHEN CURDATE() > p.fecha_cierre THEN 'cerrada'
-                     ELSE 'activa'
-                   END AS estado
+                   p.estado,
+                   p.requiere_documentos
               FROM bec_programas p
          LEFT JOIN carreras c ON c.id = p.carrera_id
               $donde
-          ORDER BY p.id DESC
+          ORDER BY p.id ASC
              LIMIT $porPagina OFFSET $offset";
 
     $con = bd()->prepare($sql);
@@ -343,7 +367,7 @@ function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId 
     ];
 }
 
-/** Obtiene una convocatoria para editar o eliminar en el panel administrativo. */
+/** Obtiene una convocatoria para editar en el panel administrativo. */
 function bec_obtener(int $id): ?array
 {
     $con = bd()->prepare('SELECT * FROM bec_programas WHERE id = ? LIMIT 1');
@@ -358,62 +382,66 @@ function bec_obtener(int $id): ?array
     $conReq->execute([$id]);
     $listaReq = $conReq->fetchAll(PDO::FETCH_COLUMN);
 
-    $hoy = date('Y-m-d');
-    if ((int) $p['activa'] === 0) {
-        $estado = 'borrador';
-    } elseif ($hoy < $p['fecha_inicio']) {
-        $estado = 'proxima';
-    } elseif ($hoy > $p['fecha_cierre']) {
-        $estado = 'cerrada';
-    } else {
-        $estado = 'activa';
-    }
-
-    $tipoClave = array_key_exists((string) $p['tipo'], BEC_TIPOS) ? (string) $p['tipo'] : 'academica';
+    $tipoClave   = array_key_exists((string) $p['tipo'], BEC_TIPOS) ? (string) $p['tipo'] : 'academica';
+    $estadoClave = array_key_exists((string) $p['estado'], BEC_ESTADOS) ? (string) $p['estado'] : ((int) $p['activa'] === 1 ? 'activa' : 'borrador');
+    $docsMapa    = bec_parsear_documentos($p['documentos_requeridos'] ?? null, (int) ($p['requiere_documentos'] ?? 1));
 
     return [
-        'id'         => (int) $p['id'],
-        'carrera_id' => $p['carrera_id'] !== null ? (int) $p['carrera_id'] : null,
-        'titulo'     => $p['nombre'],
-        'tipo'       => $tipoClave,
-        'monto'      => $p['monto_apoyo'],
-        'apertura'   => $p['fecha_inicio'],
-        'cierre'     => $p['fecha_cierre'],
-        'estado'     => $estado,
-        'resumen'    => $p['descripcion'],
-        'requisitos' => implode("\n", $listaReq),
-        'cuerpo'     => $p['descripcion'],
-        'imagen'     => null,
+        'id'                  => (int) $p['id'],
+        'carrera_id'          => $p['carrera_id'] !== null ? (int) $p['carrera_id'] : null,
+        'titulo'              => $p['nombre'],
+        'tipo'                => $tipoClave,
+        'monto'               => $p['monto_apoyo'],
+        'promedio_minimo'     => (float) $p['promedio_minimo'],
+        'cupo'                => $p['cupo'] !== null ? (int) $p['cupo'] : null,
+        'apertura'            => $p['fecha_inicio'],
+        'cierre'              => $p['fecha_cierre'],
+        'estado'              => $estadoClave,
+        'requiere_documentos' => $docsMapa !== [] ? 1 : 0,
+        'documentos_claves'   => array_keys($docsMapa),
+        'resumen'             => $p['descripcion'],
+        'requisitos'          => implode("\n", $listaReq),
     ];
 }
 
-/** Crea una nueva convocatoria y guarda cada línea de requisitos en bec_requisitos. */
+/** Crea una nueva convocatoria y sincroniza sus requisitos y documentos requeridos. */
 function bec_crear(array $datos, int $usuarioId): int
 {
     $pdo = bd();
     $pdo->beginTransaction();
 
     try {
-        $activa      = ($datos['estado'] === 'borrador') ? 0 : 1;
-        $descripcion = trim((string) ($datos['resumen'] ?: $datos['cuerpo']));
-        if ($descripcion === '') {
-            $descripcion = $datos['titulo'];
-        }
+        $estado        = array_key_exists((string) $datos['estado'], BEC_ESTADOS) ? (string) $datos['estado'] : 'activa';
+        $activa        = in_array($estado, ['activa', 'proxima'], true) ? 1 : 0;
+        $clavesValidas = array_values(array_intersect(
+            array_keys(BEC_CATALOGO_DOCUMENTOS),
+            (array) ($datos['documentos_claves'] ?? [])
+        ));
+        $reqDocs  = $clavesValidas !== [] ? 1 : 0;
+        $docsJson = $clavesValidas !== [] ? json_encode($clavesValidas, JSON_UNESCAPED_UNICODE) : null;
 
         $ins = $pdo->prepare(
             'INSERT INTO bec_programas
-                (carrera_id, nombre, tipo, descripcion, monto_apoyo, promedio_minimo, fecha_inicio, fecha_cierre, activa)
-             VALUES (?, ?, ?, ?, ?, 8.00, ?, ?, ?)'
+                (carrera_id, nombre, tipo, descripcion, monto_apoyo, promedio_minimo,
+                 fecha_inicio, fecha_cierre, cupo, activa, estado, requiere_documentos,
+                 documentos_requeridos, creado_por)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $ins->execute([
             $datos['carrera_id'],
             $datos['titulo'],
             bec_mapear_tipo_bd((string) $datos['tipo']),
-            $descripcion,
+            $datos['resumen'],
             $datos['monto'],
+            $datos['promedio_minimo'] ?? 8.0,
             $datos['apertura'],
             $datos['cierre'],
+            $datos['cupo'] ?? null,
             $activa,
+            $estado,
+            $reqDocs,
+            $docsJson,
+            $usuarioId,
         ]);
 
         $programaId = (int) $pdo->lastInsertId();
@@ -440,18 +468,21 @@ function bec_crear(array $datos, int $usuarioId): int
     }
 }
 
-/** Actualiza una convocatoria existente y sincroniza sus requisitos en bec_requisitos. */
+/** Actualiza una convocatoria existente y sincroniza sus requisitos y documentos requeridos. */
 function bec_actualizar(int $id, array $datos): bool
 {
     $pdo = bd();
     $pdo->beginTransaction();
 
     try {
-        $activa      = ($datos['estado'] === 'borrador') ? 0 : 1;
-        $descripcion = trim((string) ($datos['resumen'] ?: $datos['cuerpo']));
-        if ($descripcion === '') {
-            $descripcion = $datos['titulo'];
-        }
+        $estado        = array_key_exists((string) $datos['estado'], BEC_ESTADOS) ? (string) $datos['estado'] : 'activa';
+        $activa        = in_array($estado, ['activa', 'proxima'], true) ? 1 : 0;
+        $clavesValidas = array_values(array_intersect(
+            array_keys(BEC_CATALOGO_DOCUMENTOS),
+            (array) ($datos['documentos_claves'] ?? [])
+        ));
+        $reqDocs  = $clavesValidas !== [] ? 1 : 0;
+        $docsJson = $clavesValidas !== [] ? json_encode($clavesValidas, JSON_UNESCAPED_UNICODE) : null;
 
         $upd = $pdo->prepare(
             'UPDATE bec_programas
@@ -460,20 +491,30 @@ function bec_actualizar(int $id, array $datos): bool
                     tipo = ?,
                     descripcion = ?,
                     monto_apoyo = ?,
+                    promedio_minimo = ?,
                     fecha_inicio = ?,
                     fecha_cierre = ?,
-                    activa = ?
+                    cupo = ?,
+                    activa = ?,
+                    estado = ?,
+                    requiere_documentos = ?,
+                    documentos_requeridos = ?
               WHERE id = ?'
         );
         $upd->execute([
             $datos['carrera_id'],
             $datos['titulo'],
             bec_mapear_tipo_bd((string) $datos['tipo']),
-            $descripcion,
+            $datos['resumen'],
             $datos['monto'],
+            $datos['promedio_minimo'] ?? 8.0,
             $datos['apertura'],
             $datos['cierre'],
+            $datos['cupo'] ?? null,
             $activa,
+            $estado,
+            $reqDocs,
+            $docsJson,
             $id,
         ]);
 
@@ -501,7 +542,7 @@ function bec_actualizar(int $id, array $datos): bool
     }
 }
 
-/** Elimina una convocatoria y sus requisitos asociados (si no tiene solicitudes vinculadas). */
+/** Elimina una convocatoria y sus requisitos asociados. */
 function bec_eliminar(int $id): bool
 {
     $pdo = bd();
@@ -529,7 +570,6 @@ function bec_historial(int $id): array
    FUNCIONES DE BANDEJA DEL COMITÉ Y DICTÁMENES
    ========================================================================= */
 
-/** Bandeja del comité: lista solicitudes enviadas. */
 function bec_bandeja_comite(string $estado = '', ?int $carreraId = null): array
 {
     $sql = "SELECT s.id, s.folio, s.promedio_actual, s.estado,
@@ -555,7 +595,6 @@ function bec_bandeja_comite(string $estado = '', ?int $carreraId = null): array
     return $con->fetchAll();
 }
 
-/** Expediente completo para revisar en el comité. */
 function bec_obtener_solicitud_admin(int $id): ?array
 {
     $con = bd()->prepare(
@@ -588,7 +627,6 @@ function bec_obtener_solicitud_admin(int $id): ?array
     return $sol;
 }
 
-/** Guarda el dictamen y actualiza el estado. */
 function bec_guardar_dictamen(int $solicitudId, int $revisorId, string $estadoPrevio, string $estadoNuevo, string $observaciones): void
 {
     bd()->prepare(
@@ -600,7 +638,6 @@ function bec_guardar_dictamen(int $solicitudId, int $revisorId, string $estadoPr
         ->execute([$estadoNuevo, $solicitudId]);
 }
 
-/** Obtiene un documento para descargarlo. */
 function bec_obtener_documento(int $id): ?array
 {
     $con = bd()->prepare(
