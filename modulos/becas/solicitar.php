@@ -97,6 +97,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $carreraId = entero($datos['carrera']);
         if ($carreraId === null || !isset($carrerasPorId[$carreraId])) {
             $errores['carrera'] = 'Selecciona tu carrera.';
+        } elseif ($programa !== null && !empty($programa['carrera_id']) && (int) $programa['carrera_id'] !== $carreraId) {
+            $carreraBeca = $carrerasPorId[(int) $programa['carrera_id']] ?? 'la carrera especificada';
+            $errores['carrera'] = 'Esta beca aplica únicamente para alumnos de ' . $carreraBeca . '.';
         }
 
         $cuatri = entero($datos['cuatri']);
@@ -241,9 +244,8 @@ cabecera('Solicitar beca — Becas UTBB', '', 'css/modulo.css');
       <div>
         <p class="alerta__titulo">¡Solicitud enviada!</p>
         <p>
-          Recibimos tu postulación a <strong><?= e($nombrePrograma) ?></strong>.
-          Tu folio es <strong><?= e($folio) ?></strong>; guárdalo para consultar el estado de tu solicitud.
-          Te contactaremos a <strong><?= e($correoCuenta) ?></strong>.
+          Recibimos tu postulación a <strong><?= e($nombrePrograma) ?></strong> (folio <strong><?= e($folio) ?></strong>).
+          Puedes consultar el estado de tu solicitud en cualquier momento usando tu correo <strong><?= e($correoCuenta) ?></strong>.
         </p>
       </div>
     </aside>

@@ -1,7 +1,7 @@
 <?php
 /**
- * MÓDULO BECAS · Capa de consultas PDO (Pública, Comité y Administración)
- * Explorador Vocacional UTBB
+- MÓDULO BECAS · Capa de consultas PDO (Pública, Comité y Administración)
+- Explorador Vocacional UTBB
  */
 
 declare(strict_types=1);
@@ -155,7 +155,7 @@ function bec_obtener_programa(int $id): ?array
 function bec_programas_abiertos(): array
 {
     $filas = bd()->query(
-        "SELECT id, nombre, tipo, promedio_minimo, fecha_cierre,
+        "SELECT id, carrera_id, nombre, tipo, promedio_minimo, fecha_cierre,
                 requiere_documentos, documentos_requeridos
            FROM bec_programas
           WHERE estado = 'activa'
