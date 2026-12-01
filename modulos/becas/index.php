@@ -62,7 +62,7 @@ cabecera('Catálogo de Becas y Apoyos', '', 'css/modulo.css');
     </form>
 
     <section aria-label="Listado de programas">
-      <p class="leyenda">Mostrando <?= count($programas) ?> programa(s) de apoyo disponibles</p>
+      <p class="leyenda">Mostrando <?= count($programas) ?> programa(s) de apoyo en catálogo</p>
 
       <?php if (empty($programas)): ?>
         <div class="panel">
@@ -74,9 +74,18 @@ cabecera('Catálogo de Becas y Apoyos', '', 'css/modulo.css');
             <?php
               $esFederal    = ($p['tipo'] === 'federal');
               $etiquetaTipo = $esFederal ? 'Programa Federal' : (BEC_TIPOS[$p['tipo']] ?? 'Beca Institucional');
-              $esProxima    = (($p['estado'] ?? 'activa') === 'proxima');
-              $claseEstado  = $esProxima ? 'insignia--aviso' : ($esFederal ? 'insignia--info' : 'insignia--publicado');
-              $textoEstado  = $esProxima ? 'Próxima' : ($esFederal ? 'Federal' : 'Activa');
+              $estadoProg   = (string) ($p['estado'] ?? 'activa');
+
+              if ($estadoProg === 'cerrada') {
+                  $claseEstado = 'insignia--error';
+                  $textoEstado = 'Cerrada';
+              } elseif ($estadoProg === 'proxima') {
+                  $claseEstado = 'insignia--aviso';
+                  $textoEstado = 'Próxima';
+              } else {
+                  $claseEstado = $esFederal ? 'insignia--info' : 'insignia--publicado';
+                  $textoEstado = $esFederal ? 'Federal' : 'Activa';
+              }
             ?>
             <a class="tarjeta bec-tarjeta" href="ficha.php?id=<?= (int) $p['id'] ?>">
               <div class="tarjeta__cuerpo">

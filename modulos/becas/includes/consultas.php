@@ -1,7 +1,7 @@
 <?php
 /**
-- MÓDULO BECAS · Capa de consultas PDO (Pública, Comité y Administración)
-- Explorador Vocacional UTBB
+ * MÓDULO BECAS · Capa de consultas PDO (Pública, Comité y Administración)
+ * Explorador Vocacional UTBB
  */
 
 declare(strict_types=1);
@@ -13,6 +13,7 @@ const BEC_TIPOS = [
     'alimenticia'    => 'Alimenticia',
     'federal'        => 'Programa Federal',
 ];
+
 const BEC_ESTADOS_SOLICITUD = [
     'borrador'    => 'Borrador',
     'enviada'     => 'Enviada',
@@ -41,6 +42,18 @@ const BEC_CATALOGO_DOCUMENTOS = [
 function bec_clase_estado(string $estado): string
 {
     return 'beca-estado beca-estado--' . $estado;
+}
+
+/** Cierra automáticamente en BD las convocatorias cuya fecha de cierre ya venció. */
+function bec_cerrar_vencidas(): void
+{
+    $con = bd()->prepare(
+        "UPDATE bec_programas
+            SET estado = 'cerrada', activa = 0
+          WHERE estado IN ('activa', 'proxima')
+            AND fecha_cierre < CURDATE()"
+    );
+    $con->execute();
 }
 
 /** Devuelve un arreglo asociativo [clave => etiqueta_oficial] de los documentos requeridos. */
@@ -77,6 +90,8 @@ function bec_parsear_documentos(?string $raw, int $requiereFlag = 1): array
 /** Lista los programas visibles en el catálogo público (activas y próximas). */
 function bec_listar_programas(string $busqueda = '', string $tipo = '', string $modalidad = ''): array
 {
+    bec_cerrar_vencidas();
+
     $condiciones = ["p.estado IN ('activa', 'proxima')"];
     $valores     = [];
 
@@ -122,6 +137,8 @@ function bec_listar_programas(string $busqueda = '', string $tipo = '', string $
 /** Obtiene un programa por ID junto con sus requisitos y documentos requeridos. */
 function bec_obtener_programa(int $id): ?array
 {
+    bec_cerrar_vencidas();
+
     $con = bd()->prepare(
         "SELECT p.*, COALESCE(c.nombre, 'Todas las carreras') AS carrera
            FROM bec_programas p
@@ -154,6 +171,8 @@ function bec_obtener_programa(int $id): ?array
 /** Programas con convocatoria abierta hoy para postulación. */
 function bec_programas_abiertos(): array
 {
+    bec_cerrar_vencidas();
+
     $filas = bd()->query(
         "SELECT id, carrera_id, nombre, tipo, promedio_minimo, fecha_cierre,
                 requiere_documentos, documentos_requeridos
@@ -309,6 +328,8 @@ function bec_mapear_tipo_bd(string $tipoForm): string
 /** Lista las convocatorias en el panel administrativo. */
 function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId = null, int $pagina = 1): array
 {
+    bec_cerrar_vencidas();
+
     $condiciones = ['1 = 1'];
     $valores     = [];
 
@@ -370,6 +391,8 @@ function bec_listar(string $busqueda = '', string $estado = '', ?int $carreraId 
 /** Obtiene una convocatoria para editar en el panel administrativo. */
 function bec_obtener(int $id): ?array
 {
+    bec_cerrar_vencidas();
+
     $con = bd()->prepare('SELECT * FROM bec_programas WHERE id = ? LIMIT 1');
     $con->execute([$id]);
     $p = $con->fetch();
@@ -459,6 +482,7 @@ function bec_crear(array $datos, int $usuarioId): int
         }
 
         $pdo->commit();
+        bec_cerrar_vencidas();
         return $programaId;
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -533,6 +557,7 @@ function bec_actualizar(int $id, array $datos): bool
         }
 
         $pdo->commit();
+        bec_cerrar_vencidas();
         return true;
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {

@@ -24,8 +24,9 @@ if (!isset($porId[$idBeca])) {
     $idBeca = $porId === [] ? 0 : (int) array_key_first($porId);
 }
 
-$programaActual = $idBeca > 0 ? ($porId[$idBeca] ?? null) : null;
-$listaDocsAct   = $programaActual['lista_documentos'] ?? [];
+$programaActual  = $idBeca > 0 ? ($porId[$idBeca] ?? null) : null;
+$listaDocsAct    = $programaActual['lista_documentos'] ?? [];
+$solicitudPrevia = $idBeca > 0 ? bec_solicitud_de_usuario($usuarioId, $idBeca) : null;
 
 $errores        = [];
 $errorGeneral   = '';
@@ -71,11 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($programa === null) {
             $errores['beca'] = 'Selecciona una beca con convocatoria abierta.';
         } else {
-            $idBeca       = $programaId;
-            $listaDocsAct = $programa['lista_documentos'] ?? [];
-            $previa       = bec_solicitud_de_usuario($usuarioId, $programaId);
-            if ($previa !== null) {
-                $errores['beca'] = 'Ya enviaste una solicitud a esta beca (folio ' . $previa['folio'] . ').';
+            $idBeca          = $programaId;
+            $programaActual  = $programa;
+            $listaDocsAct    = $programa['lista_documentos'] ?? [];
+            $solicitudPrevia = bec_solicitud_de_usuario($usuarioId, $programaId);
+            if ($solicitudPrevia !== null) {
+                $errores['beca'] = 'Ya enviaste una solicitud a esta beca (folio ' . $solicitudPrevia['folio'] . ').';
             }
         }
 
@@ -245,7 +247,25 @@ cabecera('Solicitar beca — Becas UTBB', '', 'css/modulo.css');
         <p class="alerta__titulo">¡Solicitud enviada!</p>
         <p>
           Recibimos tu postulación a <strong><?= e($nombrePrograma) ?></strong> (folio <strong><?= e($folio) ?></strong>).
-          Puedes consultar el estado de tu solicitud en cualquier momento usando tu correo <strong><?= e($correoCuenta) ?></strong>.
+          Puedes consultar el estado de tu solicitud en cualquier momento ingresando tu correo <strong><?= e($correoCuenta) ?></strong> en la sección de seguimiento.
+        </p>
+      </div>
+    </aside>
+
+    <p class="fila">
+      <a class="boton boton--primario" href="seguimiento.php">Consultar mi solicitud</a>
+      <a class="boton boton--secundario" href="index.php">Volver al catálogo</a>
+    </p>
+
+  <?php elseif ($solicitudPrevia !== null): ?>
+
+    <aside class="alerta alerta--error" role="alert">
+      <div>
+        <p class="alerta__titulo">Ya estás registrado en esta beca</p>
+        <p>
+          Ya enviaste una solicitud para <strong><?= e((string) ($programaActual['nombre'] ?? 'esta convocatoria')) ?></strong>
+          con el folio <strong><?= e((string) $solicitudPrevia['folio']) ?></strong>.
+          No es necesario volver a llenar el formulario; puedes consultar su estado ingresando tu correo en seguimiento.
         </p>
       </div>
     </aside>

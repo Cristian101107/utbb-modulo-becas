@@ -2,20 +2,33 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../nucleo/comun.php';
+
+requerir_rol('aspirante');
+
 require_once __DIR__ . '/includes/consultas.php';
 
-$correo      = trim((string) get('correo'));
-$consulto    = isset($_GET['correo']);
-$solicitudes = [];
-$error       = '';
+$usuario      = usuario();
+$usuarioId    = (int) ($usuario['id'] ?? 0);
+$correoSesion = mb_strtolower(trim((string) ($usuario['correo'] ?? '')));
 
-if ($consulto) {
-    if ($correo === '' || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+$correoIngresado = '';
+$envioFormulario = false;
+$solicitudes     = [];
+$error           = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verificar_token();
+    $envioFormulario = true;
+    $correoIngresado = trim((string) post('correo'));
+
+    if ($correoIngresado === '' || !filter_var($correoIngresado, FILTER_VALIDATE_EMAIL)) {
         $error = 'Escribe un correo electrónico válido.';
+    } elseif (mb_strtolower($correoIngresado) !== $correoSesion) {
+        $error = 'El correo ingresado no coincide con el de tu cuenta iniciada.';
     } else {
-        $solicitudes = bec_solicitudes_por_alumno(0, $correo);
+        $solicitudes = bec_solicitudes_por_alumno($usuarioId, $correoSesion);
         if (!$solicitudes) {
-            $error = 'No encontramos solicitudes registradas con ese correo electrónico.';
+            $error = 'No encontramos solicitudes registradas con tu correo electrónico.';
         }
     }
 }
@@ -27,16 +40,17 @@ cabecera('Seguimiento de Becas', '', 'css/modulo.css');
   <div class="contenedor">
     <span class="insignia insignia--info mb-4">Convocatorias UTBB</span>
     <h1>Seguimiento de Becas y Apoyos Estudiantiles</h1>
-    <p class="entradilla">Consulta el estado de todas tus solicitudes de beca o apoyo estudiantil ingresando tu correo electrónico.</p>
+    <p class="entradilla">Ingresa tu correo electrónico registrado para consultar el estado de tus solicitudes.</p>
   </div>
 </section>
 
-<form class="contenedor seccion" method="GET" action="seguimiento.php">
+<form class="contenedor seccion" method="POST" action="seguimiento.php" novalidate>
+  <?= campo_token() ?>
   <h2>Consultar solicitudes por correo</h2>
   <div class="campo">
     <label class="campo__etiqueta" for="correo">Correo electrónico registrado</label>
     <input class="campo__control" type="email" id="correo" name="correo"
-           placeholder="Ej. usuario@utbb.edu.mx" value="<?= e($correo) ?>" maxlength="160" required>
+           placeholder="Escribe tu correo electrónico" value="<?= e($correoIngresado) ?>" maxlength="160" required>
   </div>
 
   <button class="boton boton--primario boton--bloque" type="submit">Buscar mis solicitudes</button>
@@ -48,24 +62,51 @@ cabecera('Seguimiento de Becas', '', 'css/modulo.css');
       <div><p><?= e($error) ?></p></div>
     </div>
   </div>
-<?php elseif ($consulto && $solicitudes): ?>
+<?php elseif ($envioFormulario && $solicitudes): ?>
   <div class="contenedor seccion">
     <h2>Resultados de la consulta (<?= count($solicitudes) ?>)</h2>
-    <p class="leyenda mb-4">Mostrando las solicitudes asociadas al correo: <strong><?= e($correo) ?></strong></p>
+    <p class="leyenda mb-4">Mostrando las solicitudes asociadas al correo: <strong><?= e($correoSesion) ?></strong></p>
 
-    <?php foreach ($solicitudes as $solicitud): ?>
-      <article class="resultado-consulta mb-4">
-        <p><strong>Folio:</strong> <?= e($solicitud['folio']) ?></p>
-        <p><strong>Beca o apoyo:</strong> <?= e($solicitud['programa']) ?></p>
-        <p><strong>Estado de la solicitud:</strong> <?= e(BEC_ESTADOS_SOLICITUD[$solicitud['estado']] ?? $solicitud['estado']) ?></p>
-        <p><strong>Fecha de envío:</strong> <?= e(!empty($solicitud['enviado_en']) ? date('d/m/Y', strtotime($solicitud['enviado_en'])) : 'Borrador sin enviar') ?></p>
-        <p><strong>Última actualización:</strong> <?= e(date('d/m/Y', strtotime($solicitud['actualizado_en']))) ?></p>
-        <p><strong>Beneficio:</strong> <?= e($solicitud['monto_apoyo']) ?></p>
-        <?php if (!empty($solicitud['observaciones'])): ?>
-          <p><strong>Observaciones del comité:</strong> <?= e($solicitud['observaciones']) ?></p>
-        <?php endif; ?>
-      </article>
-    <?php endforeach; ?>
+    <div class="bec-tabla-contenedor">
+      <table class="bec-tabla-seguimiento">
+        <thead>
+          <tr>
+            <th>Folio</th>
+            <th>Beca o apoyo</th>
+            <th>Beneficio</th>
+            <th>Estado</th>
+            <th>Fecha de envío</th>
+            <th>Actualización</th>
+            <th>Observaciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($solicitudes as $solicitud): ?>
+            <?php
+              $estClave = (string) ($solicitud['estado'] ?? 'enviada');
+              $estTexto = BEC_ESTADOS_SOLICITUD[$estClave] ?? $estClave;
+              $estClase = match ($estClave) {
+                  'aprobada'    => 'beca-estado--activa',
+                  'rechazada'   => 'beca-estado--rechazada',
+                  'en_revision' => 'beca-estado--proxima',
+                  default       => 'beca-estado--cerrada',
+              };
+            ?>
+            <tr>
+              <td><strong><?= e($solicitud['folio']) ?></strong></td>
+              <td><?= e($solicitud['programa']) ?></td>
+              <td><?= e($solicitud['monto_apoyo']) ?></td>
+              <td>
+                <mark class="beca-estado <?= e($estClase) ?>"><?= e($estTexto) ?></mark>
+              </td>
+              <td><?= e(!empty($solicitud['enviado_en']) ? date('d/m/Y', strtotime($solicitud['enviado_en'])) : 'Sin enviar') ?></td>
+              <td><?= e(date('d/m/Y', strtotime($solicitud['actualizado_en']))) ?></td>
+              <td><?= !empty($solicitud['observaciones']) ? e($solicitud['observaciones']) : '—' ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   </div>
 <?php endif; ?>
 

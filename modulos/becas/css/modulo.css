@@ -78,6 +78,42 @@
   }
 }
 
+/* --- Tabla de seguimiento de solicitudes --- */
+.bec-tabla-contenedor {
+  width: 100%;
+  overflow-x: auto;
+  background-color: var(--blanco, #fff);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+
+.bec-tabla-seguimiento {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--t-sm, 0.92rem);
+}
+
+.bec-tabla-seguimiento thead {
+  background-color: var(--superficie);
+  border-bottom: 2px solid var(--borde);
+}
+
+.bec-tabla-seguimiento th,
+.bec-tabla-seguimiento td {
+  padding: var(--e4, 1rem) var(--e4, 1rem);
+  vertical-align: middle;
+  border-bottom: 1px solid var(--borde);
+}
+
+.bec-tabla-seguimiento tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.bec-tabla-seguimiento tbody tr:hover {
+  background-color: var(--superficie);
+}
+
 /* --- Panel administrativo y eliminación (integración admin/) --- */
 .becas-herramientas {
   display: flex;
