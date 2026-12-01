@@ -595,29 +595,56 @@ function bec_historial(int $id): array
    FUNCIONES DE BANDEJA DEL COMITÉ Y DICTÁMENES
    ========================================================================= */
 
-function bec_bandeja_comite(string $estado = '', ?int $carreraId = null): array
+function bec_bandeja_comite(string $estado = '', ?int $carreraId = null, int $pagina = 1, int $porPagina = 15): array
 {
+    $condiciones = ["s.estado != 'borrador'"];
+    $params      = [];
+
+    if ($estado !== '') {
+        $condiciones[] = 's.estado = ?';
+        $params[]      = $estado;
+    }
+    if ($carreraId !== null && $carreraId > 0) {
+        $condiciones[] = 's.carrera_id = ?';
+        $params[]      = $carreraId;
+    }
+
+    $donde = 'WHERE ' . implode(' AND ', $condiciones);
+
+    $conTotal = bd()->prepare(
+        "SELECT COUNT(*)
+           FROM bec_solicitudes s
+           JOIN bec_programas p ON p.id = s.programa_id
+           JOIN usuarios u ON u.id = s.usuario_id
+           JOIN carreras c ON c.id = s.carrera_id
+          $donde"
+    );
+    $conTotal->execute($params);
+    $total = (int) $conTotal->fetchColumn();
+
+    $paginas   = max(1, (int) ceil($total / $porPagina));
+    $paginaAct = max(1, min($pagina, $paginas));
+    $offset    = ($paginaAct - 1) * $porPagina;
+
     $sql = "SELECT s.id, s.folio, s.promedio_actual, s.estado,
                    p.nombre AS programa, u.nombre AS alumno, c.nombre AS carrera
               FROM bec_solicitudes s
               JOIN bec_programas p ON p.id = s.programa_id
               JOIN usuarios u ON u.id = s.usuario_id
               JOIN carreras c ON c.id = s.carrera_id
-             WHERE s.estado != 'borrador'";
-    $params = [];
+              $donde
+          ORDER BY s.id DESC
+             LIMIT $porPagina OFFSET $offset";
 
-    if ($estado !== '') {
-        $sql     .= " AND s.estado = ?";
-        $params[] = $estado;
-    }
-    if ($carreraId !== null && $carreraId > 0) {
-        $sql     .= " AND s.carrera_id = ?";
-        $params[] = $carreraId;
-    }
-
-    $con = bd()->prepare($sql . " ORDER BY s.id DESC");
+    $con = bd()->prepare($sql);
     $con->execute($params);
-    return $con->fetchAll();
+
+    return [
+        'filas'   => $con->fetchAll(),
+        'total'   => $total,
+        'pagina'  => $paginaAct,
+        'paginas' => $paginas,
+    ];
 }
 
 function bec_obtener_solicitud_admin(int $id): ?array

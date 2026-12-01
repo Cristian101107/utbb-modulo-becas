@@ -38,7 +38,10 @@ cabecera('Seguimiento de Becas', '', 'css/modulo.css');
 
 <section class="portada bec-portada">
   <div class="contenedor">
-    <span class="insignia insignia--info mb-4">Convocatorias UTBB</span>
+    <div class="fila fila--separada mb-4">
+      <span class="insignia insignia--info">Convocatorias UTBB</span>
+      <a class="boton boton--secundario" href="index.php">← Volver al catálogo de becas</a>
+    </div>
     <h1>Seguimiento de Becas y Apoyos Estudiantiles</h1>
     <p class="entradilla">Ingresa tu correo electrónico registrado para consultar el estado de tus solicitudes.</p>
   </div>
@@ -64,7 +67,10 @@ cabecera('Seguimiento de Becas', '', 'css/modulo.css');
   </div>
 <?php elseif ($envioFormulario && $solicitudes): ?>
   <div class="contenedor seccion">
-    <h2>Resultados de la consulta (<?= count($solicitudes) ?>)</h2>
+    <header class="fila fila--separada mb-4">
+      <h2 class="sin-margen">Resultados de la consulta (<?= count($solicitudes) ?>)</h2>
+      <a class="boton boton--secundario" href="index.php">← Volver al catálogo</a>
+    </header>
     <p class="leyenda mb-4">Mostrando las solicitudes asociadas al correo: <strong><?= e($correoSesion) ?></strong></p>
 
     <div class="bec-tabla-contenedor">

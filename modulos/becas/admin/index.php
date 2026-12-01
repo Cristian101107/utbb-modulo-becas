@@ -58,6 +58,11 @@ try {
     ];
 }
 
+$porPagina = 15;
+$totalConv = (int) $resultado['total'];
+$paginas   = max(1, (int) ceil($totalConv / $porPagina));
+$paginaAct = min($pagina, $paginas);
+
 cabecera('Panel · Becas y apoyos', '', '../css/modulo.css');
 ?>
 
@@ -126,7 +131,7 @@ cabecera('Panel · Becas y apoyos', '', '../css/modulo.css');
     <figure class="tabla-envoltura sin-margen">
       <table class="tabla">
         <caption>
-          <?= (int) $resultado['total'] ?> convocatoria<?= (int) $resultado['total'] === 1 ? '' : 's' ?>
+          <?= $totalConv ?> convocatoria<?= $totalConv === 1 ? '' : 's' ?> · Página <?= $paginaAct ?> de <?= $paginas ?>
         </caption>
         <thead>
           <tr>
@@ -202,6 +207,22 @@ cabecera('Panel · Becas y apoyos', '', '../css/modulo.css');
         </tbody>
       </table>
     </figure>
+
+    <?php if ($paginas > 1): ?>
+      <nav class="fila fila--separada mt-4" aria-label="Paginación de convocatorias">
+        <span>Página <?= $paginaAct ?> de <?= $paginas ?></span>
+        <div class="fila">
+          <?php if ($paginaAct > 1): ?>
+            <a class="boton boton--secundario boton--pequeno"
+               href="?<?= e(http_build_query(['q' => $busqueda, 'estado' => $estado, 'carrera' => $carreraId, 'pagina' => $paginaAct - 1])) ?>">← Anterior</a>
+          <?php endif; ?>
+          <?php if ($paginaAct < $paginas): ?>
+            <a class="boton boton--secundario boton--pequeno"
+               href="?<?= e(http_build_query(['q' => $busqueda, 'estado' => $estado, 'carrera' => $carreraId, 'pagina' => $paginaAct + 1])) ?>">Siguiente →</a>
+          <?php endif; ?>
+        </div>
+      </nav>
+    <?php endif; ?>
 
   <?php endif; ?>
 

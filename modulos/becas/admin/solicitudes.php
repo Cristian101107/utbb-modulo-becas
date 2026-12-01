@@ -9,7 +9,12 @@ if (!array_key_exists($estado, BEC_ESTADOS_SOLICITUD)) {
 }
 
 $carreraId   = (rol() === 'editor') ? carrera_del_usuario() : null;
-$solicitudes = bec_bandeja_comite($estado, $carreraId);
+$pagina      = max(1, entero(get('pagina')) ?? 1);
+$resultado   = bec_bandeja_comite($estado, $carreraId, $pagina);
+$solicitudes = $resultado['filas'];
+$total       = (int) $resultado['total'];
+$paginaAct   = (int) $resultado['pagina'];
+$paginas     = (int) $resultado['paginas'];
 
 cabecera('Bandeja del comité · Becas', '', '../css/modulo.css');
 ?>
@@ -55,6 +60,9 @@ cabecera('Bandeja del comité · Becas', '', '../css/modulo.css');
   <?php else: ?>
     <figure class="tabla-envoltura sin-margen">
       <table class="tabla">
+        <caption>
+          <?= $total ?> solicitud<?= $total === 1 ? '' : 'es' ?> · Página <?= $paginaAct ?> de <?= $paginas ?>
+        </caption>
         <thead>
           <tr>
             <th scope="col">Folio</th>
@@ -88,6 +96,22 @@ cabecera('Bandeja del comité · Becas', '', '../css/modulo.css');
         </tbody>
       </table>
     </figure>
+
+    <?php if ($paginas > 1): ?>
+      <nav class="fila fila--separada mt-4" aria-label="Paginación de solicitudes">
+        <span>Página <?= $paginaAct ?> de <?= $paginas ?></span>
+        <div class="fila">
+          <?php if ($paginaAct > 1): ?>
+            <a class="boton boton--secundario boton--pequeno"
+               href="?<?= e(http_build_query(['estado' => $estado, 'pagina' => $paginaAct - 1])) ?>">← Anterior</a>
+          <?php endif; ?>
+          <?php if ($paginaAct < $paginas): ?>
+            <a class="boton boton--secundario boton--pequeno"
+               href="?<?= e(http_build_query(['estado' => $estado, 'pagina' => $paginaAct + 1])) ?>">Siguiente →</a>
+          <?php endif; ?>
+        </div>
+      </nav>
+    <?php endif; ?>
   <?php endif; ?>
 
 </section>
